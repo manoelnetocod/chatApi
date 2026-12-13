@@ -1,11 +1,25 @@
-@Chat.Api_HostAddress = http://localhost:5030
+@baseUrl = http://localhost:5030
 
-GET {{Chat.Api_HostAddress}}/openapi/v1.json
+### OpenAPI
+GET {{baseUrl}}/openapi/v1.json
 Accept: application/json
 
-###
-
-GET {{Chat.Api_HostAddress}}/weatherforecast/
+### List users
+GET {{baseUrl}}/api/chat/users
 Accept: application/json
 
-###
+### List messages
+GET {{baseUrl}}/api/chat/messages
+Accept: application/json
+
+### Send message
+POST {{baseUrl}}/api/chat/messages
+Content-Type: application/json
+
+{
+  "senderId": "u2",
+  "text": "Mensagem persistida no PostgreSQL"
+}
+
+### Update user status
+PATCH {{baseUrl}}/api/chat/users/u2/status?isOnline=false

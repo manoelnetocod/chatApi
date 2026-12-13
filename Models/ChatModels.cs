@@ -16,7 +16,9 @@ public sealed record ChatMessageDto(
     DateTimeOffset Timestamp
 );
 
-public sealed record SendMessageRequest(
-    string SenderId,
-    string Text
-);
+/// <summary>Dados necessarios para enviar uma mensagem.</summary>
+public sealed record SendMessageRequest
+{
+    public string SenderId { get; init; } = string.Empty;
+    public string Text { get; init; } = string.Empty;
+}

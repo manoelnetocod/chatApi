@@ -1,9 +1,15 @@
 using AngularChat.Api.Models;
 using AngularChat.Api.Services;
+using Microsoft.AspNetCore.Http.HttpResults;
+using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSingleton<InMemoryChatStore>();
+const string productionConnectionString =
+    "Host=db87500.public.databaseasp.net;Port=5432;Database=db87500;Username=db87500;Password=Zx9#=8AhdX!3;Ssl Mode=Prefer";
+
+builder.Services.AddSingleton<IChatStore>(
+    new PostgreSqlChatStore(productionConnectionString));
 builder.Services.AddOpenApi();
 
 builder.Services.AddCors(options =>
@@ -26,30 +32,60 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("AngularDevPolicy");
 
+var chatStore = app.Services.GetRequiredService<IChatStore>();
+await chatStore.InitializeAsync(app.Lifetime.ApplicationStopping);
+
 var chatGroup = app.MapGroup("/api/chat");
 
-chatGroup.MapGet("/users", (InMemoryChatStore store) =>
-    Results.Ok(store.GetUsers()));
+chatGroup.MapGet("/users", async (IChatStore store, CancellationToken cancellationToken) =>
+    TypedResults.Ok(await store.GetUsersAsync(cancellationToken)));
 
-chatGroup.MapGet("/messages", (InMemoryChatStore store) =>
-    Results.Ok(store.GetMessages()));
+chatGroup.MapGet("/messages", async (IChatStore store, CancellationToken cancellationToken) =>
+    TypedResults.Ok(await store.GetMessagesAsync(cancellationToken)));
 
-chatGroup.MapPost("/messages", (SendMessageRequest request, InMemoryChatStore store) =>
+chatGroup.MapPost("/messages", async Task<Results<Created<ChatMessageDto>, BadRequest<string>, NotFound>> (
+    HttpRequest httpRequest,
+    IChatStore store,
+    CancellationToken cancellationToken) =>
 {
+    using var reader = new StreamReader(httpRequest.Body);
+    var body = await reader.ReadToEndAsync(cancellationToken);
+    SendMessageRequest? request;
+    try
+    {
+        request = JsonSerializer.Deserialize<SendMessageRequest>(body, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        });
+    }
+    catch (JsonException)
+    {
+        return TypedResults.BadRequest($"Corpo JSON invalido: {body}");
+    }
+
+    if (request is null)
+        return TypedResults.BadRequest("Corpo JSON invalido.");
+
     if (string.IsNullOrWhiteSpace(request.Text))
-        return Results.BadRequest(new { error = "A mensagem não pode estar vazia." });
+        return TypedResults.BadRequest("A mensagem nao pode estar vazia.");
 
-    var created = store.AddMessage(request);
+    var created = await store.AddMessageAsync(request, cancellationToken);
     if (created is null)
-        return Results.NotFound(new { error = "Usuário remetente não encontrado." });
+        return TypedResults.NotFound();
 
-    return Results.Created($"/api/chat/messages/{created.Id}", created);
+    return TypedResults.Created($"/api/chat/messages/{created.Id}", created);
 });
 
-chatGroup.MapPatch("/users/{id}/status", (string id, bool isOnline, InMemoryChatStore store) =>
+chatGroup.MapPatch("/users/{id}/status", async Task<Results<Ok<UserDto>, NotFound>> (
+    string id,
+    bool isOnline,
+    IChatStore store,
+    CancellationToken cancellationToken) =>
 {
-    var updated = store.SetUserOnlineStatus(id, isOnline);
-    return updated is null ? Results.NotFound() : Results.Ok(updated);
+    var updated = await store.SetUserOnlineStatusAsync(id, isOnline, cancellationToken);
+    return updated is null
+        ? TypedResults.NotFound()
+        : TypedResults.Ok(updated);
 });
 
 app.Run();
