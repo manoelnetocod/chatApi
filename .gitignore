@@ -60,6 +60,7 @@ secrets.json
 
 # Publish output
 publish/
+implementacaoMds/
 out/
 
 # OS files
