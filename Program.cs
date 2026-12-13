@@ -15,7 +15,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("AngularDevPolicy", policy =>
     {
         policy
-            .WithOrigins("http://homechatapp.runasp.net")
+            .WithOrigins("http://homechatapp.runasp.net","http://localhost:4200")
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
