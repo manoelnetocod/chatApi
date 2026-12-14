@@ -12,13 +12,38 @@ Accept: application/json
 GET {{baseUrl}}/api/chat/messages
 Accept: application/json
 
-### Send message
+### List messages for pair u2/u3
+GET {{baseUrl}}/api/chat/messages?senderId=u2&recipientId=u3
+Accept: application/json
+
+### Send direct message
 POST {{baseUrl}}/api/chat/messages
 Content-Type: application/json
 
 {
   "senderId": "u2",
-  "text": "Mensagem persistida no PostgreSQL"
+  "recipientId": "u3",
+  "text": "Olá, Mariana!"
+}
+
+### Reject sender/recipient being the same
+POST {{baseUrl}}/api/chat/messages
+Content-Type: application/json
+
+{
+  "senderId": "u2",
+  "recipientId": "u2",
+  "text": "Mensagem inválida"
+}
+
+### Reject recipient not found
+POST {{baseUrl}}/api/chat/messages
+Content-Type: application/json
+
+{
+  "senderId": "u2",
+  "recipientId": "usuario-inexistente",
+  "text": "Mensagem inválida"
 }
 
 ### Update user status

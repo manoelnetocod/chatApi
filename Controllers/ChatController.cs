@@ -19,27 +19,30 @@ public sealed class ChatController(IChatStore store) : ControllerBase
 
     [HttpGet("messages")]
     [ProducesResponseType<IReadOnlyList<ChatMessageDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ChatErrorResponse>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageDto>>> GetMessages(
+        [FromQuery] string? senderId,
+        [FromQuery] string? recipientId,
         CancellationToken cancellationToken)
     {
-        var messages = await store.GetMessagesAsync(cancellationToken);
+        var messages = await store.GetMessagesAsync(senderId, recipientId, cancellationToken);
         return Ok(messages);
     }
 
     [HttpPost("messages")]
     [ProducesResponseType<ChatMessageDto>(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ChatErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ChatErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ChatErrorResponse>(StatusCodes.Status500InternalServerError)]
     public async Task<ActionResult<ChatMessageDto>> SendMessage(
         [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Text))
-            return BadRequest(new { error = "A mensagem nao pode estar vazia." });
-
         var created = await store.AddMessageAsync(request, cancellationToken);
         if (created is null)
-            return NotFound(new { error = "Usuario remetente nao encontrado." });
+            return StatusCode(
+                StatusCodes.Status500InternalServerError,
+                new ChatErrorResponse("Could not send message", "INTERNAL_ERROR"));
 
         return Created($"/api/chat/messages/{created.Id}", created);
     }
