@@ -1,30 +1,55 @@
 using AngularChat.Api.Middleware;
 using AngularChat.Api.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
-const string DevelopmentConnectionString =
-    "Host=db87500.public.databaseasp.net;Port=5432;Database=db87500;Username=db87500;Password=Zx9#=8AhdX!3;Ssl Mode=Prefer";
+var connectionString = builder.Configuration.GetConnectionString("ChatDatabase")
+    ?? throw new InvalidOperationException(
+        "The ChatDatabase connection string is not configured.");
 
-var connectionString = builder.Environment.IsDevelopment()
-    ? DevelopmentConnectionString
-    : builder.Configuration.GetConnectionString("ChatDatabase")
-        ?? throw new InvalidOperationException(
-            "The ChatDatabase connection string is not configured.");
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? throw new InvalidOperationException("The Jwt:Key configuration is not configured.");
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "ChatApi";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "ChatApiClients";
 
 builder.Services.AddSingleton<IChatStore>(
-    new PostgreSqlChatStore(DevelopmentConnectionString));
+    new PostgreSqlChatStore(connectionString));
+builder.Services.AddSingleton<IAuthService, AuthService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ChatApiExceptionHandler>();
 
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            ClockSkew = TimeSpan.Zero
+        };
+    });
+builder.Services.AddAuthorization();
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AngularDevPolicy", policy =>
+    options.AddPolicy("AngularPolicy", policy =>
     {
         policy
-            .WithOrigins("http://homechatapp.runasp.net","http://localhost:4200")
+            .WithOrigins(
+                "http://localhost:4200",
+                "http://homechatapp.runasp.net",
+                "https://homechatapp.runasp.net")
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -40,7 +65,9 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseCors("AngularDevPolicy");
+app.UseCors("AngularPolicy");
+app.UseAuthentication();
+app.UseAuthorization();
 
 var chatStore = app.Services.GetRequiredService<IChatStore>();
 await chatStore.InitializeAsync(app.Lifetime.ApplicationStopping);

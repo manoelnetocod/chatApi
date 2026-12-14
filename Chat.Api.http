@@ -1,50 +1,62 @@
 @baseUrl = http://localhost:5030
+@accessToken =
 
 ### OpenAPI
 GET {{baseUrl}}/openapi/v1.json
 Accept: application/json
 
+### Register
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "name": "Ana Silva",
+  "email": "ana@example.com",
+  "password": "senha123"
+}
+
+### Login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "ana@example.com",
+  "password": "senha123"
+}
+
+### Get authenticated user
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{accessToken}}
+
 ### List users
 GET {{baseUrl}}/api/chat/users
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
-### List messages
+### List legacy messages for authenticated user
 GET {{baseUrl}}/api/chat/messages
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
-### List messages for pair u2/u3
-GET {{baseUrl}}/api/chat/messages?senderId=u2&recipientId=u3
+### List conversation
+GET {{baseUrl}}/api/chat/messages/RECIPIENT_USER_ID
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
 ### Send direct message
 POST {{baseUrl}}/api/chat/messages
 Content-Type: application/json
+Authorization: Bearer {{accessToken}}
 
 {
-  "senderId": "u2",
-  "recipientId": "u3",
-  "text": "Olá, Mariana!"
+  "recipientId": "RECIPIENT_USER_ID",
+  "text": "Ola!"
 }
 
-### Reject sender/recipient being the same
-POST {{baseUrl}}/api/chat/messages
-Content-Type: application/json
+### Send heartbeat
+POST {{baseUrl}}/api/auth/heartbeat
+Authorization: Bearer {{accessToken}}
 
-{
-  "senderId": "u2",
-  "recipientId": "u2",
-  "text": "Mensagem inválida"
-}
-
-### Reject recipient not found
-POST {{baseUrl}}/api/chat/messages
-Content-Type: application/json
-
-{
-  "senderId": "u2",
-  "recipientId": "usuario-inexistente",
-  "text": "Mensagem inválida"
-}
-
-### Update user status
-PATCH {{baseUrl}}/api/chat/users/u2/status?isOnline=false
+### Logout
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{accessToken}}
