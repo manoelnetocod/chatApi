@@ -47,10 +47,7 @@ coverage*.json
 
 # ASP.NET Core
 wwwroot/dist/
-appsettings.*.json
-!appsettings.json
-!appsettings.Development.json
-!appsettings.Production.json
+appsettings*.json
 
 # Local configuration and secrets
 secrets.json

@@ -1,5 +1,6 @@
 using AngularChat.Api.Middleware;
 using AngularChat.Api.Services;
+using AngularChat.Api.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
@@ -15,9 +16,17 @@ var jwtKey = builder.Configuration["Jwt:Key"]
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "ChatApi";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "ChatApiClients";
 
+builder.Services.Configure<OpenAiSettings>(
+    builder.Configuration.GetSection(OpenAiSettings.SectionName));
+var openAiSettings = builder.Configuration
+    .GetSection(OpenAiSettings.SectionName)
+    .Get<OpenAiSettings>() ?? new OpenAiSettings();
+
 builder.Services.AddSingleton<IChatStore>(
-    new PostgreSqlChatStore(connectionString));
+    new PostgreSqlChatStore(connectionString, openAiSettings));
 builder.Services.AddSingleton<IAuthService, AuthService>();
+builder.Services.AddHttpClient("OpenAI");
+builder.Services.AddSingleton<IOpenAiChatService, OpenAiChatService>();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();

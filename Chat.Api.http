@@ -53,6 +53,16 @@ Authorization: Bearer {{accessToken}}
   "text": "Ola!"
 }
 
+### Send message to OpenAI virtual assistant
+POST {{baseUrl}}/api/chat/messages
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "recipientId": "u-ia-openai",
+  "text": "Explique o que sao mensagens diretas em um chat corporativo"
+}
+
 ### Send heartbeat
 POST {{baseUrl}}/api/auth/heartbeat
 Authorization: Bearer {{accessToken}}

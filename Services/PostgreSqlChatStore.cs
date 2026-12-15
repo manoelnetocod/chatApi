@@ -7,10 +7,12 @@ public sealed class PostgreSqlChatStore : IChatStore
 {
     private const int MaxMessageLength = 4000;
     private readonly NpgsqlDataSource _dataSource;
+    private readonly OpenAiSettings _openAiSettings;
 
-    public PostgreSqlChatStore(string connectionString)
+    public PostgreSqlChatStore(string connectionString, OpenAiSettings openAiSettings)
     {
         _dataSource = NpgsqlDataSource.Create(connectionString);
+        _openAiSettings = openAiSettings;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken)
@@ -69,6 +71,31 @@ public sealed class PostgreSqlChatStore : IChatStore
                 ON chat_direct_messages(recipient_id, sender_id, timestamp);
             CREATE INDEX IF NOT EXISTS ix_chat_direct_messages_timestamp
                 ON chat_direct_messages(timestamp);
+            """;
+        command.Parameters.AddWithValue(
+            "assistantId",
+            _openAiSettings.AssistantUserId);
+        command.Parameters.AddWithValue(
+            "assistantName",
+            _openAiSettings.AssistantUserName);
+        command.Parameters.AddWithValue(
+            "assistantEmail",
+            $"{_openAiSettings.AssistantUserId}@local.chat");
+        command.Parameters.AddWithValue(
+            "assistantColor",
+            _openAiSettings.AssistantAvatarColor);
+        command.CommandText += """
+
+            INSERT INTO chat_users
+                (id, name, email, password_hash, avatar_color, is_online, created_at, updated_at)
+            VALUES
+                (@assistantId, @assistantName, @assistantEmail, NULL, @assistantColor, TRUE, NOW(), NOW())
+            ON CONFLICT (id) DO UPDATE
+            SET name = EXCLUDED.name,
+                email = COALESCE(chat_users.email, EXCLUDED.email),
+                avatar_color = EXCLUDED.avatar_color,
+                is_online = TRUE,
+                updated_at = NOW();
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -137,6 +164,50 @@ public sealed class PostgreSqlChatStore : IChatStore
             userId,
             recipientId,
             cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ChatMessageDto>> GetRecentConversationAsync(
+        string userId,
+        string recipientId,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var safeLimit = Math.Clamp(limit, 1, 100);
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, sender_id, recipient_id, sender_name, sender_color, text, timestamp
+            FROM (
+                SELECT m.id, m.sender_id, m.recipient_id,
+                       u.name AS sender_name, u.avatar_color AS sender_color,
+                       m.text, m.timestamp
+                FROM chat_direct_messages m
+                INNER JOIN chat_users u ON u.id = m.sender_id
+                WHERE (m.sender_id = @userId AND m.recipient_id = @recipientId)
+                   OR (m.sender_id = @recipientId AND m.recipient_id = @userId)
+                ORDER BY m.timestamp DESC
+                LIMIT @limit
+            ) recent
+            ORDER BY timestamp ASC;
+            """;
+        command.Parameters.AddWithValue("userId", userId);
+        command.Parameters.AddWithValue("recipientId", recipientId);
+        command.Parameters.AddWithValue("limit", safeLimit);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var messages = new List<ChatMessageDto>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            messages.Add(new ChatMessageDto(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetFieldValue<DateTimeOffset>(6)));
+        }
+        return messages;
     }
 
     private async Task<IReadOnlyList<ChatMessageDto>> ReadMessagesAsync(
@@ -227,7 +298,7 @@ public sealed class PostgreSqlChatStore : IChatStore
         command.CommandText = """
             SELECT EXISTS(
                 SELECT 1 FROM chat_users
-                WHERE id = @id AND email IS NOT NULL
+                WHERE id = @id
             );
             """;
         command.Parameters.AddWithValue("id", recipientId);

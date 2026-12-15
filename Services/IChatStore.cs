@@ -13,6 +13,11 @@ public interface IChatStore
         string userId,
         string recipientId,
         CancellationToken cancellationToken);
+    Task<IReadOnlyList<ChatMessageDto>> GetRecentConversationAsync(
+        string userId,
+        string recipientId,
+        int limit,
+        CancellationToken cancellationToken);
     Task<ChatMessageDto?> AddMessageAsync(
         string senderId,
         SendMessageRequest request,

@@ -2,6 +2,7 @@ using AngularChat.Api.Models;
 using AngularChat.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using System.Security.Claims;
 
 namespace AngularChat.Api.Controllers;
@@ -9,7 +10,10 @@ namespace AngularChat.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/chat")]
-public sealed class ChatController(IChatStore store) : ControllerBase
+public sealed class ChatController(
+    IChatStore store,
+    IOpenAiChatService openAiChatService,
+    IOptions<OpenAiSettings> openAiSettings) : ControllerBase
 {
     [HttpGet("users")]
     [ProducesResponseType<IReadOnlyList<UserDto>>(StatusCodes.Status200OK)]
@@ -66,6 +70,14 @@ public sealed class ChatController(IChatStore store) : ControllerBase
         var created = await store.AddMessageAsync(userId, request, cancellationToken);
         if (created is null)
             throw new ChatApiException(500, "Could not send message", "INTERNAL_ERROR");
+        if (openAiSettings.Value.Enabled
+            && string.Equals(
+                request.RecipientId,
+                openAiSettings.Value.AssistantUserId,
+                StringComparison.Ordinal))
+        {
+            await openAiChatService.RespondAsync(userId, cancellationToken);
+        }
         return Created($"/api/chat/messages/{created.RecipientId}", created);
     }
 }

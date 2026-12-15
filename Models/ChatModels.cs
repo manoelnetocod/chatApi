@@ -52,3 +52,23 @@ public sealed record AuthResponse(
     string AccessToken,
     DateTimeOffset ExpiresAt,
     AuthUserDto User);
+
+/// <summary>Configuracao da integracao com a API da OpenAI.</summary>
+public sealed class OpenAiSettings
+{
+    public const string SectionName = "OpenAI";
+
+    public bool Enabled { get; init; } = true;
+    public string AssistantUserId { get; init; } = "u-ia-openai";
+    public string AssistantUserName { get; init; } = "Assistente IA";
+    public string AssistantAvatarColor { get; init; } = "#10a37f";
+    public string ApiKey { get; init; } = string.Empty;
+    public string BaseUrl { get; init; } = "https://api.openai.com/v1/chat/completions";
+    public string Model { get; init; } = "gpt-4o-mini";
+    public string SystemPrompt { get; init; } =
+        "Voce e um assistente virtual prestativo integrado a um chat corporativo 1:1. Responda de forma clara, objetiva e em portugues.";
+    public int MaxHistoryMessages { get; init; } = 10;
+    public int MaxTokens { get; init; } = 500;
+    public double Temperature { get; init; } = 0.7;
+    public int TimeoutSeconds { get; init; } = 30;
+}
