@@ -16,6 +16,21 @@ var jwtKey = builder.Configuration["Jwt:Key"]
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "ChatApi";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "ChatApiClients";
 
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()
+    ?? [];
+
+if (allowedOrigins.Length == 0)
+{
+    allowedOrigins =
+    [
+        "http://localhost:4200",
+        "http://homechatapp.runasp.net",
+        "https://homechatapp.runasp.net"
+    ];
+}
+
 builder.Services.Configure<OpenAiSettings>(
     builder.Configuration.GetSection(OpenAiSettings.SectionName));
 var openAiSettings = builder.Configuration
@@ -55,10 +70,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("AngularPolicy", policy =>
     {
         policy
-            .WithOrigins(
-                "http://localhost:4200",
-                "http://homechatapp.runasp.net",
-                "https://homechatapp.runasp.net")
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
