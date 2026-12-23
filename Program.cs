@@ -36,9 +36,12 @@ builder.Services.Configure<OpenAiSettings>(
 var openAiSettings = builder.Configuration
     .GetSection(OpenAiSettings.SectionName)
     .Get<OpenAiSettings>() ?? new OpenAiSettings();
+builder.Services.Configure<SmtpSettings>(
+    builder.Configuration.GetSection(SmtpSettings.SectionName));
 
 builder.Services.AddSingleton<IChatStore>(
     new PostgreSqlChatStore(connectionString, openAiSettings));
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<IAuthService, AuthService>();
 builder.Services.AddHttpClient("OpenAI");
 builder.Services.AddSingleton<IOpenAiChatService, OpenAiChatService>();

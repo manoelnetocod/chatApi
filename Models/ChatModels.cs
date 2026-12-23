@@ -32,6 +32,19 @@ public sealed record RegisterRequest
     public required string Password { get; init; }
 }
 
+/// <summary>Dados necessarios para confirmar o codigo enviado por e-mail.</summary>
+public sealed record VerifyRegistrationCodeRequest
+{
+    public required string Email { get; init; }
+    public required string Code { get; init; }
+}
+
+/// <summary>Confirma que um codigo de verificacao foi solicitado.</summary>
+public sealed record VerificationCodeRequestedResponse(
+    string Email,
+    DateTimeOffset ExpiresAt,
+    string Message);
+
 /// <summary>Dados necessarios para autenticar um usuario.</summary>
 public sealed record LoginRequest
 {
@@ -71,4 +84,18 @@ public sealed class OpenAiSettings
     public int MaxTokens { get; init; } = 500;
     public double Temperature { get; init; } = 0.7;
     public int TimeoutSeconds { get; init; } = 30;
+}
+
+/// <summary>Configuracao do servidor SMTP usado no cadastro.</summary>
+public sealed class SmtpSettings
+{
+    public const string SectionName = "Smtp";
+
+    public string Host { get; init; } = string.Empty;
+    public int Port { get; init; } = 587;
+    public string Username { get; init; } = string.Empty;
+    public string Password { get; init; } = string.Empty;
+    public string From { get; init; } = string.Empty;
+    public bool EnableSsl { get; init; } = true;
+    public int CodeExpirationMinutes { get; init; } = 10;
 }

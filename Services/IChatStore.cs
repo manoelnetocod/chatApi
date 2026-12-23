@@ -37,4 +37,18 @@ public interface IChatStore
         string email,
         string passwordHash,
         CancellationToken cancellationToken);
+    Task<DateTimeOffset> CreateRegistrationCodeAsync(
+        string email,
+        string name,
+        string passwordHash,
+        string code,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken);
+    Task InvalidateRegistrationCodesAsync(
+        string email,
+        CancellationToken cancellationToken);
+    Task<AuthUserDto?> ConsumeRegistrationCodeAsync(
+        string email,
+        string code,
+        CancellationToken cancellationToken);
 }

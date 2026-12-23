@@ -3,18 +3,20 @@ using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Net.Mail;
 
 namespace AngularChat.Api.Services;
 
 public sealed class AuthService(
     IChatStore store,
+    IEmailSender emailSender,
     IConfiguration configuration) : IAuthService
 {
     private const int PasswordIterations = 600_000;
     private const int SaltSize = 16;
     private const int HashSize = 32;
 
-    public async Task<AuthResponse> RegisterAsync(
+    public async Task<VerificationCodeRequestedResponse> RequestRegistrationCodeAsync(
         RegisterRequest request,
         CancellationToken cancellationToken)
     {
@@ -35,11 +37,73 @@ public sealed class AuthService(
         if (existing is not null)
             throw new ChatApiException(409, "Email is already registered", "EMAIL_CONFLICT");
 
-        var user = await store.RegisterUserAsync(
-            name,
+        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString("D6");
+        var expirationMinutes = configuration.GetValue(
+            "Smtp:CodeExpirationMinutes",
+            10);
+        if (expirationMinutes <= 0)
+            throw new InvalidOperationException("Smtp:CodeExpirationMinutes must be greater than zero.");
+        var expiresAt = await store.CreateRegistrationCodeAsync(
             email,
+            name,
             HashPassword(password),
+            code,
+            DateTimeOffset.UtcNow.AddMinutes(expirationMinutes),
             cancellationToken);
+
+        try
+        {
+            await emailSender.SendAsync(
+                email,
+                "Codigo de verificacao",
+                $"Seu codigo de verificacao e {code}. Ele expira em {expirationMinutes} minutos.",
+                cancellationToken);
+        }
+        catch (SmtpException)
+        {
+            await store.InvalidateRegistrationCodesAsync(email, cancellationToken);
+            throw new ChatApiException(
+                502,
+                "Could not send verification email",
+                "EMAIL_SEND_FAILED");
+        }
+        catch (FormatException)
+        {
+            await store.InvalidateRegistrationCodesAsync(email, cancellationToken);
+            throw new ChatApiException(400, "Email is invalid", "EMAIL_INVALID");
+        }
+        catch (InvalidOperationException)
+        {
+            await store.InvalidateRegistrationCodesAsync(email, cancellationToken);
+            throw new ChatApiException(
+                502,
+                "Could not send verification email",
+                "EMAIL_SEND_FAILED");
+        }
+
+        return new VerificationCodeRequestedResponse(
+            email,
+            expiresAt,
+            "Verification code sent");
+    }
+
+    public async Task<AuthResponse> VerifyRegistrationCodeAsync(
+        VerifyRegistrationCodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        var code = request.Code?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(email))
+            throw new ChatApiException(400, "Email is required", "EMAIL_REQUIRED");
+        if (code.Length != 6 || !code.All(char.IsDigit))
+            throw new ChatApiException(400, "Code is invalid", "CODE_INVALID");
+
+        var user = await store.ConsumeRegistrationCodeAsync(email, code, cancellationToken);
+        if (user is null)
+            throw new ChatApiException(
+                400,
+                "Verification code is invalid, used or expired",
+                "CODE_INVALID");
         await store.SetUserOnlineStatusAsync(user.Id, true, cancellationToken);
         user = user with { IsOnline = true };
         return CreateAuthResponse(user);

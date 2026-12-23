@@ -53,6 +53,20 @@ public sealed class PostgreSqlChatStore : IChatStore
                 ON chat_users(lower(email))
                 WHERE email IS NOT NULL;
 
+            CREATE TABLE IF NOT EXISTS chat_registration_codes (
+                id BIGSERIAL PRIMARY KEY,
+                email TEXT NOT NULL,
+                name TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                code TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                is_used BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_chat_registration_codes_email_created
+                ON chat_registration_codes(email, created_at DESC);
+
             CREATE TABLE IF NOT EXISTS chat_direct_messages (
                 id TEXT PRIMARY KEY,
                 sender_id TEXT NOT NULL REFERENCES chat_users(id),
@@ -442,5 +456,158 @@ public sealed class PostgreSqlChatStore : IChatStore
         {
             throw new ChatApiException(409, "Email is already registered", "EMAIL_CONFLICT");
         }
+    }
+
+    public async Task<DateTimeOffset> CreateRegistrationCodeAsync(
+        string email,
+        string name,
+        string passwordHash,
+        string code,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction =
+            await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var invalidateCommand = connection.CreateCommand())
+        {
+            invalidateCommand.Transaction = transaction;
+            invalidateCommand.CommandText = """
+                UPDATE chat_registration_codes
+                SET is_used = TRUE
+                WHERE lower(email) = @email AND is_used = FALSE;
+                """;
+            invalidateCommand.Parameters.AddWithValue("email", email);
+            await invalidateCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var insertCommand = connection.CreateCommand())
+        {
+            insertCommand.Transaction = transaction;
+            insertCommand.CommandText = """
+                INSERT INTO chat_registration_codes
+                    (email, name, password_hash, code, expires_at)
+                VALUES (@email, @name, @passwordHash, @code, @expiresAt);
+                """;
+            insertCommand.Parameters.AddWithValue("email", email);
+            insertCommand.Parameters.AddWithValue("name", name);
+            insertCommand.Parameters.AddWithValue("passwordHash", passwordHash);
+            insertCommand.Parameters.AddWithValue("code", code);
+            insertCommand.Parameters.AddWithValue("expiresAt", expiresAt);
+            await insertCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return expiresAt;
+    }
+
+    public async Task InvalidateRegistrationCodesAsync(
+        string email,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE chat_registration_codes
+            SET is_used = TRUE
+            WHERE lower(email) = @email AND is_used = FALSE;
+            """;
+        command.Parameters.AddWithValue("email", email);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<AuthUserDto?> ConsumeRegistrationCodeAsync(
+        string email,
+        string code,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction =
+            await connection.BeginTransactionAsync(cancellationToken);
+
+        await using var selectCommand = connection.CreateCommand();
+        selectCommand.Transaction = transaction;
+        selectCommand.CommandText = """
+            SELECT id, name, password_hash
+            FROM chat_registration_codes
+            WHERE lower(email) = @email
+              AND code = @code
+              AND is_used = FALSE
+              AND expires_at >= NOW()
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE;
+            """;
+        selectCommand.Parameters.AddWithValue("email", email);
+        selectCommand.Parameters.AddWithValue("code", code);
+
+        await using var reader = await selectCommand.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            await reader.CloseAsync();
+            await transaction.RollbackAsync(cancellationToken);
+            return null;
+        }
+
+        var registrationId = reader.GetInt64(0);
+        var name = reader.GetString(1);
+        var passwordHash = reader.GetString(2);
+        await reader.CloseAsync();
+
+        var colors = new[] { "#2563eb", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#db2777" };
+        var color = colors[Random.Shared.Next(colors.Length)];
+
+        AuthUserDto user;
+        try
+        {
+            await using var insertCommand = connection.CreateCommand();
+            insertCommand.Transaction = transaction;
+            insertCommand.CommandText = """
+                INSERT INTO chat_users
+                    (id, name, email, password_hash, avatar_color, is_online, created_at, updated_at)
+                VALUES
+                    (@id, @name, @email, @passwordHash, @avatarColor, TRUE, NOW(), NOW())
+                RETURNING id, name, email, avatar_color, is_online;
+                """;
+            insertCommand.Parameters.AddWithValue("id", Guid.NewGuid().ToString());
+            insertCommand.Parameters.AddWithValue("name", name);
+            insertCommand.Parameters.AddWithValue("email", email);
+            insertCommand.Parameters.AddWithValue("passwordHash", passwordHash);
+            insertCommand.Parameters.AddWithValue("avatarColor", color);
+
+            await using var insertReader =
+                await insertCommand.ExecuteReaderAsync(cancellationToken);
+            if (!await insertReader.ReadAsync(cancellationToken))
+                throw new ChatApiException(500, "Could not create user", "USER_CREATE_FAILED");
+            user = new AuthUserDto(
+                insertReader.GetString(0),
+                insertReader.GetString(1),
+                insertReader.GetString(2),
+                insertReader.GetString(3),
+                insertReader.GetBoolean(4));
+            await insertReader.CloseAsync();
+        }
+        catch (PostgresException exception)
+            when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new ChatApiException(409, "Email is already registered", "EMAIL_CONFLICT");
+        }
+
+        await using (var consumeCommand = connection.CreateCommand())
+        {
+            consumeCommand.Transaction = transaction;
+            consumeCommand.CommandText = """
+                UPDATE chat_registration_codes
+                SET is_used = TRUE
+                WHERE id = @id;
+                """;
+            consumeCommand.Parameters.AddWithValue("id", registrationId);
+            await consumeCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return user;
     }
 }

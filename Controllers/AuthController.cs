@@ -11,15 +11,39 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("register")]
     [AllowAnonymous]
-    [ProducesResponseType<AuthResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<VerificationCodeRequestedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<AuthResponse>> Register(
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
+    public async Task<ActionResult<VerificationCodeRequestedResponse>> Register(
         [FromBody] RegisterRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await authService.RegisterAsync(request, cancellationToken);
-        return StatusCode(StatusCodes.Status201Created, response);
+        var response = await authService.RequestRegistrationCodeAsync(request, cancellationToken);
+        return Accepted(response);
+    }
+
+    [HttpPost("register/request-code")]
+    [AllowAnonymous]
+    [ProducesResponseType<VerificationCodeRequestedResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
+    public Task<ActionResult<VerificationCodeRequestedResponse>> RequestCode(
+        [FromBody] RegisterRequest request,
+        CancellationToken cancellationToken)
+        => Register(request, cancellationToken);
+
+    [HttpPost("register/verify-code")]
+    [AllowAnonymous]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<AuthResponse>> VerifyCode(
+        [FromBody] VerifyRegistrationCodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await authService.VerifyRegistrationCodeAsync(request, cancellationToken);
+        return Ok(response);
     }
 
     [HttpPost("login")]
